@@ -9,9 +9,13 @@
    - Canal:        canal de rádio em que ela opera. Obrigatório.
    - Observações:  aparece no app (ex.: alcance, horário). Opcional.
 
-   Não apaga nada: se a aba já existir, só confere o cabeçalho. */
+   Não apaga nada: se a aba já existir, só confere o cabeçalho.
+   Para incluir outro batalhão, acrescente uma linha em PLANILHAS. */
 
-const PLANILHA_ID = '1MPN93U730i8wVSoFUOGP0NWa22noiBrnHAMbIjIuN1c'; // 17º BBM
+const PLANILHAS = {
+  '17º BBM': '1MPN93U730i8wVSoFUOGP0NWa22noiBrnHAMbIjIuN1c',
+  '4º BBM': '1r4l1EQOIQNy0CF_t6A2HoP2JU3BSGgJ4zxmOJojj64U',
+};
 const ABA = 'Repetidora';
 const COLUNAS = ['Local', 'Coordenadas', 'Batalhão', 'Canal', 'Observações'];
 const LARGURAS = [220, 190, 110, 90, 280];
@@ -24,28 +28,36 @@ const NOTAS = [
 ];
 
 function criarAbaRepetidora() {
-  const ss = SpreadsheetApp.openById(PLANILHA_ID);
-  let sh = ss.getSheetByName(ABA);
-  let msg;
-
-  if (sh) {
-    const atual = sh.getRange(1, 1, 1, COLUNAS.length).getValues()[0].map(v => String(v).trim());
-    if (atual.join('|') === COLUNAS.join('|')) {
-      msg = 'A aba "' + ABA + '" já existe e está no formato certo. Nada foi alterado.';
-    } else if (atual.every(v => !v) && sh.getLastRow() <= 1) {
-      formatar_(sh);
-      msg = 'A aba "' + ABA + '" já existia vazia; cabeçalho criado.';
-    } else {
-      msg = 'A aba "' + ABA + '" já existe com outro cabeçalho (' + atual.join(', ') +
-        '). Nada foi alterado. O cabeçalho deve ser: ' + COLUNAS.join(', ') + '.';
+  const relatorio = [];
+  for (const [nome, id] of Object.entries(PLANILHAS)) {
+    try {
+      relatorio.push(nome + ': ' + criarEm_(SpreadsheetApp.openById(id)));
+    } catch (e) {
+      relatorio.push(nome + ': ERRO - ' + e.message);
     }
-  } else {
-    sh = ss.insertSheet(ABA, ss.getSheets().length); // no fim, depois da Saúde
-    formatar_(sh);
-    msg = 'Aba "' + ABA + '" criada. Preencha uma repetidora por linha a partir da linha 2.';
   }
+  const msg = relatorio.join('\n');
   Logger.log(msg);
   try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
+}
+
+function criarEm_(ss) {
+  let sh = ss.getSheetByName(ABA);
+  if (!sh) {
+    sh = ss.insertSheet(ABA, ss.getSheets().length); // no fim, depois da Saúde
+    formatar_(sh);
+    return 'aba "' + ABA + '" criada. Preencha uma repetidora por linha a partir da linha 2.';
+  }
+  const atual = sh.getRange(1, 1, 1, COLUNAS.length).getValues()[0].map(v => String(v).trim());
+  if (atual.join('|') === COLUNAS.join('|')) {
+    return 'a aba "' + ABA + '" já existe e está no formato certo. Nada foi alterado.';
+  }
+  if (atual.every(v => !v) && sh.getLastRow() <= 1) {
+    formatar_(sh);
+    return 'a aba "' + ABA + '" já existia vazia; cabeçalho criado.';
+  }
+  return 'a aba "' + ABA + '" já existe com outro cabeçalho (' + atual.join(', ') +
+    '). Nada foi alterado. O cabeçalho deve ser: ' + COLUNAS.join(', ') + '.';
 }
 
 function formatar_(sh) {
