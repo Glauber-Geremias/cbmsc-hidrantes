@@ -119,6 +119,30 @@ desligam cada camada. As duas começam ligadas.
 O popup de cada unidade tem o botão **🧭 Rota**, que abre a navegação do
 Google Maps até ela.
 
+## Colunas da aba Repetidora
+
+Antenas repetidoras de rádio. Servem para a guarnição trocar para o canal da
+repetidora mais próxima quando o rádio começar a falhar. No app aparecem como
+um círculo grafite com antena amarela e o **canal ao lado**. São só
+informativas e ficam **sempre visíveis**: não têm botão de camada e não são
+escondidas pelos filtros de batalhão ou cidade. Com a localização ligada, a
+barra de status mostra o canal da repetidora mais próxima
+(`📡 Canal 5: 8.30 km`).
+
+A aba é opcional. Para criá-la no padrão, use o script
+[apps-script/CriarAbaRepetidora.gs](apps-script/CriarAbaRepetidora.gs).
+
+| Coluna | Obrigatória | Observação |
+|---|---|---|
+| Local | não | Nome do ponto da antena (ex.: "Morro da Antena"). |
+| Coordenadas | sim | Local exato da antena, no mesmo formato da aba Hidrantes. |
+| Batalhão | não | Dono da repetidora. Em branco, vale o batalhão da planilha. |
+| Canal | sim | Canal de rádio em que a repetidora opera. |
+| Observações | não | Aparece no popup. |
+
+A mesma antena (mesmas coordenadas e canal) cadastrada em mais de uma
+planilha aparece uma vez só no mapa.
+
 ## Observações
 
 - Alterações nas planilhas aparecem no app na próxima vez que ele for aberto

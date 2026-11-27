@@ -29,6 +29,8 @@
     --gray:#7f8c8d;
     --blue:#1f6fb2;
     --purple:#7d3c98; /* unidade de saúde que não é 24h */
+    --radio:#2c3e50;    /* repetidora de rádio */
+    --radio-fg:#f5c518;
     --bg:#f4f4f4;
     --card:#ffffff;
     --text:#222;
@@ -261,6 +263,11 @@
   .popup-badge.ok{background:var(--green);}
   .popup-badge.warn{background:var(--amber);}
   .popup-badge.bad{background:var(--black-state);}
+  /* Repetidora de rádio: o canal aparece ao lado do ícone e em destaque no popup */
+  .radio-tag{position:absolute;left:24px;top:-6px;white-space:nowrap;background:var(--radio);color:var(--radio-fg);
+    border:1.5px solid #fff;border-radius:9px;padding:0 5px;font:800 11px/16px Arial,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.4);}
+  .popup-canal{margin:4px 0 6px;padding:4px 8px;border-radius:6px;background:var(--radio);color:var(--radio-fg);font-size:14px;}
+  .popup-canal b{font-size:18px;color:var(--radio-fg);}
   .popup-link{display:inline-block;margin-top:6px;font-size:12px;color:var(--red-dark);font-weight:600;text-decoration:none;}
 
   /* user marker pulse */
@@ -446,6 +453,7 @@ const SHEET_ID = '1GwXKAi-51_34cBkiFNm4YnAqXTIWWBqSjVU109rOIbg'; // planilha pai
 const SHEET_INDEX_TAB = 'Batalhões';  // aba da planilha pai com a lista de batalhões
 const BATALHAO_TAB = 'Hidrantes';     // aba lida em cada planilha de batalhão
 const SAUDE_TAB = 'Saúde';            // aba opcional com hospitais/UPAs do batalhão
+const REPETIDORA_TAB = 'Repetidora';  // aba opcional com as antenas repetidoras de rádio
 const CACHE_KEY = 'hidrantes-cache-v1';
 
 /* Alertas das unidades de saúde (ex.: "Sem Tomografia"), válidos por 24 horas.
@@ -651,6 +659,42 @@ function rowsToSaude(rows){
   return out;
 }
 
+/* ---------- Repetidoras de rádio (aba "Repetidora" de cada batalhão) ----------
+   Só informativas: local exato da antena, batalhão e canal, para a guarnição
+   trocar para a repetidora mais próxima quando o rádio começar a falhar. */
+const COLUNAS_REPETIDORA = {
+  local: ['local', 'nome', 'repetidora'],
+  coordenadas: ['coordenadas', 'coordenada'],
+  batalhao: ['batalhao'],
+  canal: ['canal', 'canal de radio'],
+  obs: ['observacoes', 'observacao', 'obs']
+};
+
+function rowsToRepetidoras(rows, batalhaoPadrao){
+  if (!rows.length) return [];
+  const header = rows[0].map(norm);
+  const col = {};
+  for (const [campo, nomes] of Object.entries(COLUNAS_REPETIDORA)) col[campo] = header.findIndex(h => nomes.includes(h));
+  // Aba inexistente: o Google devolve a primeira aba da planilha, sem estas colunas.
+  if (col.coordenadas < 0 || col.canal < 0) return [];
+  const get = (r, campo) => col[campo] >= 0 ? (r[col[campo]] || '').replace(/\s+/g, ' ').trim() : '';
+  const out = [];
+  for (const r of rows.slice(1)) {
+    const pos = parseCoords(get(r, 'coordenadas'));
+    const canal = get(r, 'canal');
+    if (!pos || !canal) continue;
+    out.push({
+      kind: 'repetidora',
+      local: get(r, 'local'),
+      batalhao: get(r, 'batalhao') || batalhaoPadrao || '',
+      canal,
+      obs: get(r, 'obs'),
+      lat: pos.lat, lng: pos.lng
+    });
+  }
+  return out;
+}
+
 /* ---------- Utilidades ---------- */
 function haversine(lat1, lon1, lat2, lon2){
   const R = 6371000;
@@ -744,6 +788,20 @@ const saudeIcon = (h24, alerta) => L.divIcon({
   popupAnchor: [0,-12]
 });
 const userIcon = L.divIcon({ className:'', html:'<div class="user-dot"></div>', iconSize:[16,16], iconAnchor:[8,8] });
+/* Repetidora de rádio: círculo grafite com antena amarela, com o canal ao lado. */
+const repetidoraIcon = canal => L.divIcon({
+  className: '',
+  html: `<div style="position:relative;width:28px;height:28px;border-radius:50%;background:var(--radio);
+          border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--radio-fg)" stroke-width="2" stroke-linecap="round">
+            <path d="M12 11v10M9 21h6M12 11l-3 10M12 11l3 10"/><circle cx="12" cy="9" r="1.6" fill="var(--radio-fg)" stroke="none"/>
+            <path d="M8.5 5.5a5 5 0 0 0 0 7M15.5 5.5a5 5 0 0 1 0 7M6 3a8.5 8.5 0 0 0 0 12M18 3a8.5 8.5 0 0 1 0 12"/>
+          </svg>
+          <span class="radio-tag">${esc(canal)}</span></div>`,
+  iconSize: [28,28],
+  iconAnchor: [14,14],
+  popupAnchor: [0,-12]
+});
 
 /* Com zoom afastado, pontos próximos viram um círculo com a quantidade;
    a partir do nível de rua (16) todos aparecem individualmente. Se a
@@ -771,6 +829,8 @@ function clusterLayer(className){
 const markersLayer = clusterLayer('hcluster').addTo(map);
 // Unidades de saúde: agrupamento próprio (azul), separado dos hidrantes.
 const saudeLayer = clusterLayer('hcluster scluster').addTo(map);
+// Repetidoras: sempre visíveis, sem agrupamento, sem botão de camada e fora dos filtros.
+const repetidoraLayer = L.layerGroup().addTo(map);
 
 /* Camadas visíveis, ligadas/desligadas pelos botões do cabeçalho.
    As duas começam ligadas a cada abertura do app. */
@@ -803,6 +863,7 @@ let listLimit = LIST_PAGE;
 
 let HIDRANTES = [];
 let SAUDE = [];
+let REPETIDORAS = [];
 let userMarker = null;
 let userLatLng = null;
 let pickMode = null; // null | 'form' (gestor marcando a posição do hidrante no mapa)
@@ -912,6 +973,27 @@ function popupSaude(s){
       ${tel ? `<a class="popup-btn call" href="${esc(tel)}">📞 Ligar</a>` : ''}
       ${ALERTAS_URL ? `<button type="button" class="popup-btn alerta" data-alerta-novo="${esc(s.id)}">⚠️ Alerta</button>` : ''}
     </div>
+  `;
+}
+
+/* Repetidoras não dependem das camadas nem dos filtros: desenhadas uma vez por carga. */
+function renderRepetidoras(){
+  repetidoraLayer.clearLayers();
+  REPETIDORAS.forEach(r => {
+    L.marker([r.lat, r.lng], { icon: repetidoraIcon(r.canal), zIndexOffset: 900, keyboard: false })
+      .addTo(repetidoraLayer)
+      .bindPopup(() => popupRepetidora(r));
+  });
+}
+
+function popupRepetidora(r){
+  const dist = userLatLng ? fmtDist(haversine(userLatLng.lat, userLatLng.lng, r.lat, r.lng)) : '';
+  return `
+    <b>📡 Repetidora${r.local ? ' — ' + esc(r.local) : ''}</b><br>
+    <div class="popup-canal">Canal <b>${esc(r.canal)}</b></div>
+    ${r.batalhao ? `<b>Batalhão:</b> ${esc(r.batalhao)}<br>` : ''}
+    ${dist ? `<b>Distância:</b> ${dist}<br>` : ''}
+    ${r.obs ? `<b>Obs.:</b> ${esc(r.obs)}<br>` : ''}
   `;
 }
 
@@ -1059,7 +1141,8 @@ function setUserLocation(lat, lng, label, enquadrar = true){
   renderList();
 }
 
-/* "Hidrante mais próximo: 350 m · Saúde: 2.10 km" (só das camadas ligadas). */
+/* "Hidrante mais próximo: 350 m · Saúde: 2.10 km · 📡 Canal 5: 8.30 km"
+   (hidrantes e saúde só das camadas ligadas; a repetidora sempre). */
 function updateNearestStatus(){
   if(!userLatLng) return;
   const { lat, lng } = userLatLng;
@@ -1068,6 +1151,11 @@ function updateNearestStatus(){
   const dh = nearest(filteredHydrants()), ds = nearest(filteredSaude());
   if(isFinite(dh)) partes.push(`Hidrante mais próximo: <b>${fmtDist(dh)}</b>`);
   if(isFinite(ds)) partes.push(`🏥 Saúde: <b>${fmtDist(ds)}</b>`);
+  const rep = REPETIDORAS.reduce((m, r) => {
+    const d = haversine(lat, lng, r.lat, r.lng);
+    return !m || d < m.d ? { r, d } : m;
+  }, null);
+  if(rep) partes.push(`📡 Canal <b>${esc(rep.r.canal)}</b>: ${fmtDist(rep.d)}`);
   statusBox.innerHTML = partes.length ? partes.join(' · ') : 'Localização definida';
 }
 
@@ -1202,6 +1290,9 @@ async function fetchSheet(){
   // Aba Saúde é opcional: se faltar ou falhar, o batalhão aparece só com os hidrantes.
   const saudeP = Promise.allSettled(batalhoes.map(async (b) =>
     rowsToSaude(await fetchCSV(sheetTabUrl(b.id, SAUDE_TAB))).map(s => ({ ...s, id: b.nome + ':' + s.id, batalhao: b.nome }))));
+  // Aba Repetidora também é opcional. Uma antena cadastrada em mais de uma planilha aparece uma vez só.
+  const repetidoraP = Promise.allSettled(batalhoes.map(async (b) =>
+    rowsToRepetidoras(await fetchCSV(sheetTabUrl(b.id, REPETIDORA_TAB)), b.nome)));
 
   const results = await Promise.allSettled(batalhoes.map(async (b) => {
     const rows = await fetchCSV(sheetTabUrl(b.id, BATALHAO_TAB));
@@ -1220,13 +1311,18 @@ async function fetchSheet(){
   if(!all.length) throw new Error(falhas.length ? 'nenhum batalhão pôde ser lido: ' + falhas.join('; ') : 'nenhum hidrante cadastrado');
   loadWarning = falhas.length ? 'Planilhas de batalhão com problema: ' + falhas.join('; ') + '.' : '';
   SAUDE = (await saudeP).flatMap(r => r.status === 'fulfilled' ? r.value : []);
+  const vistas = new Set();
+  REPETIDORAS = (await repetidoraP).flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(r => {
+    const k = r.lat.toFixed(5) + ',' + r.lng.toFixed(5) + '|' + norm(r.canal);
+    return !vistas.has(k) && vistas.add(k);
+  });
   return all;
 }
 
 /* Última lista baixada fica no aparelho, para o mapa funcionar sem internet. */
 function saveCache(list){
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ salvoEm: Date.now(), itens: list, saude: SAUDE },
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ salvoEm: Date.now(), itens: list, saude: SAUDE, repetidoras: REPETIDORAS },
       (k, v) => k === '_marker' ? undefined : v));
   } catch (e) {}
 }
@@ -1256,6 +1352,7 @@ async function loadData(){
     }
     HIDRANTES = cached.itens;
     SAUDE = cached.saude || [];
+    REPETIDORAS = cached.repetidoras || [];
     banner.textContent = 'Sem conexão — exibindo os dados salvos em ' +
       new Date(cached.salvoEm).toLocaleString('pt-BR') + '.';
     banner.classList.add('show');
@@ -1270,8 +1367,11 @@ async function loadData(){
   }
   populateFilters();
   refreshView();
+  renderRepetidoras();
   if(!userLatLng) statusBox.textContent = `${HIDRANTES.length} hidrantes` +
-    (SAUDE.length ? ` · ${SAUDE.length} unidades de saúde` : '') + ' carregados';
+    (SAUDE.length ? ` · ${SAUDE.length} unidades de saúde` : '') +
+    (REPETIDORAS.length ? ` · ${REPETIDORAS.length} repetidoras` : '') + ' carregados';
+  else updateNearestStatus();
   if(firstLoad){
     firstLoad = false;
     if(HIDRANTES.length){
@@ -1644,7 +1744,7 @@ if(ALERTAS_URL){
 /* ---------- PWA: instalação e service worker ---------- */
 /* Versão do app: mudar SÓ aqui a cada publicação. Ela aparece no cabeçalho e
    vai junto no endereço do service worker, o que renova o cache dos celulares. */
-const APP_VERSION = '3.3.3';
+const APP_VERSION = '3.4.0';
 document.getElementById('appVersion').textContent = 'v' + APP_VERSION;
 let reloadPending = false;
 if ('serviceWorker' in navigator && window.isSecureContext !== false) {
