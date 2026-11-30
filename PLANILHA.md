@@ -124,10 +124,10 @@ Google Maps até ela.
 Antenas repetidoras de rádio. Servem para a guarnição trocar para o canal da
 repetidora mais próxima quando o rádio começar a falhar. No app aparecem como
 um círculo grafite com antena amarela e o **canal ao lado**. São só
-informativas e ficam **sempre visíveis**: não têm botão de camada e não são
-escondidas pelos filtros de batalhão ou cidade. Com a localização ligada, a
-barra de status mostra o canal da repetidora mais próxima
-(`📡 Canal 5: 8.30 km`).
+informativas. O botão **📡 Repetidoras**, no cabeçalho, liga e desliga a
+camada (começa ligada); os filtros de batalhão e cidade não as escondem.
+Com a localização ligada, a barra de status mostra o canal da repetidora
+mais próxima (`📡 Canal 5: 8.30 km`).
 
 A aba é opcional. Para criá-la no padrão, use o script
 [apps-script/CriarAbaRepetidora.gs](apps-script/CriarAbaRepetidora.gs).
@@ -142,6 +142,36 @@ A aba é opcional. Para criá-la no padrão, use o script
 
 A mesma antena (mesmas coordenadas e canal) cadastrada em mais de uma
 planilha aparece uma vez só no mapa.
+
+## Colunas da aba OBM
+
+Quartéis do batalhão. No app aparecem como um quadrado vinho com um prédio
+branco. O botão **🏢 OBMs**, no cabeçalho, liga e desliga a camada (começa
+ligada); os filtros de batalhão e cidade não as escondem. Unidades no mesmo
+endereço (ex.: sede do BBM e 1ª CBM) viram **um marcador só**, com a lista das
+unidades. O popup tem **🧭 Rota** e, com telefone, **📞 Ligar**.
+
+A aba é opcional. O script
+[apps-script/CriarAbaOBM.gs](apps-script/CriarAbaOBM.gs) cria a aba nas
+planilhas do 17º e do 4º BBM já preenchida com as OBMs do sistema de controle
+de frota. Depois disso, OBM nova ou alterada é editada direto na planilha.
+
+| Coluna | Obrigatória | Observação |
+|---|---|---|
+| OBM | sim | Nome da unidade. |
+| Nível | não | RBM, BBM, CIA, PEL ou GBM. Ordena a lista no popup. |
+| Cidade | não | Título do popup. |
+| Endereço | não | |
+| Coordenadas | sim | Local do quartel. Sem coordenadas a OBM não aparece. |
+| Telefone | não | Vira o botão "📞 Ligar". |
+| Observações | não | Aparece no popup. |
+| Ativo | não | "Não" esconde a OBM sem apagar a linha (coluna opcional). |
+
+## Botões de camada
+
+Cada camada com dados ganha um botão no cabeçalho: **🏢 OBMs**,
+**📡 Repetidoras**, **🚒 Hidrantes** e **🏥 Saúde**. Todas começam ligadas.
+Se só uma camada tiver dados, nenhum botão aparece.
 
 ## Observações
 

@@ -31,6 +31,7 @@
     --purple:#7d3c98; /* unidade de saúde que não é 24h */
     --radio:#2c3e50;    /* repetidora de rádio */
     --radio-fg:#f5c518;
+    --obm:#6e1f17;      /* OBM (quartel) */
     --bg:#f4f4f4;
     --card:#ffffff;
     --text:#222;
@@ -175,6 +176,8 @@
   header button.layer-btn{border:2px solid #fff;}
   header button.layer-btn.on[data-layer="h"]{background:#fff;color:var(--red-dark);}
   header button.layer-btn.on[data-layer="s"]{background:var(--blue);color:#fff;}
+  header button.layer-btn.on[data-layer="r"]{background:var(--radio);color:var(--radio-fg);}
+  header button.layer-btn.on[data-layer="o"]{background:var(--obm);color:#fff;}
   header button.layer-btn:not(.on){
     background:transparent;color:rgba(255,255,255,.75);border:2px dashed rgba(255,255,255,.6);
     text-decoration:line-through;
@@ -268,6 +271,11 @@
     border:1.5px solid #fff;border-radius:9px;padding:0 5px;font:800 11px/16px Arial,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.4);}
   .popup-canal{margin:4px 0 6px;padding:4px 8px;border-radius:6px;background:var(--radio);color:var(--radio-fg);font-size:14px;}
   .popup-canal b{font-size:18px;color:var(--radio-fg);}
+  /* OBM: unidades que ficam no mesmo endereço */
+  .obm-lista{margin:4px 0 6px;padding:0;list-style:none;}
+  .obm-lista li{margin:2px 0;}
+  .popup-badge.obm{background:var(--obm);margin:0;}
+  .popup-btn.obm{background:var(--obm);}
   .popup-link{display:inline-block;margin-top:6px;font-size:12px;color:var(--red-dark);font-weight:600;text-decoration:none;}
 
   /* user marker pulse */
@@ -320,6 +328,8 @@
     </div>
     <div class="actions">
       <div class="btns">
+        <button type="button" class="layer-btn on" data-layer="o" aria-pressed="true" style="display:none;">🏢 OBMs</button>
+        <button type="button" class="layer-btn on" data-layer="r" aria-pressed="true" style="display:none;">📡 Repetidoras</button>
         <button type="button" class="layer-btn on" data-layer="h" aria-pressed="true" style="display:none;">🚒 Hidrantes</button>
         <button type="button" class="layer-btn on" data-layer="s" aria-pressed="true" style="display:none;">🏥 Saúde</button>
         <button id="addBtn" style="display:none;">➕ Novo hidrante</button>
@@ -454,6 +464,7 @@ const SHEET_INDEX_TAB = 'Batalhões';  // aba da planilha pai com a lista de bat
 const BATALHAO_TAB = 'Hidrantes';     // aba lida em cada planilha de batalhão
 const SAUDE_TAB = 'Saúde';            // aba opcional com hospitais/UPAs do batalhão
 const REPETIDORA_TAB = 'Repetidora';  // aba opcional com as antenas repetidoras de rádio
+const OBM_TAB = 'OBM';                // aba opcional com os quartéis (OBMs) do batalhão
 const CACHE_KEY = 'hidrantes-cache-v1';
 
 /* Alertas das unidades de saúde (ex.: "Sem Tomografia"), válidos por 24 horas.
@@ -695,6 +706,62 @@ function rowsToRepetidoras(rows, batalhaoPadrao){
   return out;
 }
 
+/* ---------- OBMs (aba "OBM" de cada batalhão) ----------
+   Quartéis do batalhão. Unidades no mesmo endereço (ex.: sede do BBM e 1ª CBM)
+   viram um marcador só, com a lista das unidades. */
+const COLUNAS_OBM = {
+  nome: ['obm', 'nome', 'unidade'],
+  nivel: ['nivel'],
+  cidade: ['cidade'],
+  endereco: ['endereco'],
+  coordenadas: ['coordenadas', 'coordenada'],
+  telefone: ['telefone'],
+  obs: ['observacoes', 'observacao', 'obs'],
+  ativo: ['ativo', 'ativa']
+};
+
+function rowsToOBMs(rows, batalhao){
+  if (!rows.length) return [];
+  const header = rows[0].map(norm);
+  const col = {};
+  for (const [campo, nomes] of Object.entries(COLUNAS_OBM)) col[campo] = header.findIndex(h => nomes.includes(h));
+  if (col.nome < 0 || col.coordenadas < 0) return [];
+  const get = (r, campo) => col[campo] >= 0 ? (r[col[campo]] || '').replace(/\s+/g, ' ').trim() : '';
+  const out = [];
+  for (const r of rows.slice(1)) {
+    const pos = parseCoords(get(r, 'coordenadas'));
+    if (!pos || !get(r, 'nome') || /^nao/.test(norm(get(r, 'ativo')))) continue;
+    out.push({
+      kind: 'obm',
+      nome: get(r, 'nome'),
+      nivel: get(r, 'nivel').toUpperCase(),
+      cidade: get(r, 'cidade'),
+      endereco: get(r, 'endereco'),
+      telefone: get(r, 'telefone'),
+      obs: get(r, 'obs'),
+      batalhao,
+      lat: pos.lat, lng: pos.lng
+    });
+  }
+  return out;
+}
+
+/* Junta as unidades que estão no mesmo ponto, da mais alta para a mais baixa. */
+const NIVEL_ORDEM = { RBM: 0, BBM: 1, CIA: 2, PEL: 3, GBM: 4 };
+function agruparOBMs(lista){
+  const grupos = new Map();
+  for (const o of lista) {
+    const k = o.lat.toFixed(5) + ',' + o.lng.toFixed(5);
+    if (!grupos.has(k)) grupos.set(k, { lat: o.lat, lng: o.lng, unidades: [] });
+    const g = grupos.get(k);
+    if (!g.unidades.some(u => norm(u.nome) === norm(o.nome))) g.unidades.push(o);
+  }
+  return [...grupos.values()].map(g => {
+    g.unidades.sort((a, b) => (NIVEL_ORDEM[a.nivel] ?? 9) - (NIVEL_ORDEM[b.nivel] ?? 9));
+    return g;
+  });
+}
+
 /* ---------- Utilidades ---------- */
 function haversine(lat1, lon1, lat2, lon2){
   const R = 6371000;
@@ -802,6 +869,18 @@ const repetidoraIcon = canal => L.divIcon({
   iconAnchor: [14,14],
   popupAnchor: [0,-12]
 });
+/* OBM (quartel): quadrado vinho com um prédio branco. */
+const obmIcon = L.divIcon({
+  className: '',
+  html: `<div style="width:28px;height:28px;border-radius:6px;background:var(--obm);border:2px solid #fff;
+          box-shadow:0 1px 4px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="#fff">
+            <path d="M12 2 2 8h20zM4 10h16v10h1v2H3v-2h1zm3 2v3h3v-3zm7 0v3h3v-3zm-4 5v3h4v-3z"/>
+          </svg></div>`,
+  iconSize: [28,28],
+  iconAnchor: [14,14],
+  popupAnchor: [0,-12]
+});
 
 /* Com zoom afastado, pontos próximos viram um círculo com a quantidade;
    a partir do nível de rua (16) todos aparecem individualmente. Se a
@@ -829,19 +908,23 @@ function clusterLayer(className){
 const markersLayer = clusterLayer('hcluster').addTo(map);
 // Unidades de saúde: agrupamento próprio (azul), separado dos hidrantes.
 const saudeLayer = clusterLayer('hcluster scluster').addTo(map);
-// Repetidoras: sempre visíveis, sem agrupamento, sem botão de camada e fora dos filtros.
+// Repetidoras e OBMs: sem agrupamento e fora dos filtros de batalhão/cidade (são referência).
 const repetidoraLayer = L.layerGroup().addTo(map);
+const obmLayer = L.layerGroup().addTo(map);
 
 /* Camadas visíveis, ligadas/desligadas pelos botões do cabeçalho.
-   As duas começam ligadas a cada abertura do app. */
-const showLayer = { h: true, s: true };
+   h = hidrantes, s = saúde, r = repetidoras, o = OBMs. Todas começam ligadas. */
+const showLayer = { h: true, s: true, r: true, o: true };
 const layerBtns = document.querySelectorAll('header .layer-btn');
 layerBtns.forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.layer;
   showLayer[k] = !showLayer[k];
   b.classList.toggle('on', showLayer[k]);
   b.setAttribute('aria-pressed', showLayer[k]);
-  refreshView();
+  if(k === 'r') renderRepetidoras();
+  else if(k === 'o') renderOBMs();
+  else refreshView();
+  updateNearestStatus();
 }));
 
 /* Centraliza no ponto e abre o popup, mesmo que ele esteja dentro de um grupo. */
@@ -864,6 +947,7 @@ let listLimit = LIST_PAGE;
 let HIDRANTES = [];
 let SAUDE = [];
 let REPETIDORAS = [];
+let OBMS = [];
 let userMarker = null;
 let userLatLng = null;
 let pickMode = null; // null | 'form' (gestor marcando a posição do hidrante no mapa)
@@ -976,9 +1060,10 @@ function popupSaude(s){
   `;
 }
 
-/* Repetidoras não dependem das camadas nem dos filtros: desenhadas uma vez por carga. */
+/* Repetidoras e OBMs não dependem dos filtros; só do botão da própria camada. */
 function renderRepetidoras(){
   repetidoraLayer.clearLayers();
+  if(!showLayer.r) return;
   REPETIDORAS.forEach(r => {
     L.marker([r.lat, r.lng], { icon: repetidoraIcon(r.canal), zIndexOffset: 900, keyboard: false })
       .addTo(repetidoraLayer)
@@ -994,6 +1079,39 @@ function popupRepetidora(r){
     ${r.batalhao ? `<b>Batalhão:</b> ${esc(r.batalhao)}<br>` : ''}
     ${dist ? `<b>Distância:</b> ${dist}<br>` : ''}
     ${r.obs ? `<b>Obs.:</b> ${esc(r.obs)}<br>` : ''}
+  `;
+}
+
+function renderOBMs(){
+  obmLayer.clearLayers();
+  if(!showLayer.o) return;
+  agruparOBMs(OBMS).forEach(g => {
+    L.marker([g.lat, g.lng], { icon: obmIcon, zIndexOffset: 700, keyboard: false })
+      .addTo(obmLayer)
+      .bindPopup(() => popupOBM(g));
+  });
+}
+
+function popupOBM(g){
+  const u0 = g.unidades[0];
+  // Título: cidade da unidade mais local (GBM/PEL), que é quem fica de fato no endereço.
+  const cidade = [...g.unidades].reverse().map(u => u.cidade).find(Boolean) || 'OBM';
+  const dist = userLatLng ? fmtDist(haversine(userLatLng.lat, userLatLng.lng, g.lat, g.lng)) : '';
+  const tel = g.unidades.map(u => u.telefone).find(Boolean);
+  const telHref = telLink(tel);
+  return `
+    <b>🏢 ${esc(cidade)}</b><br>
+    <ul class="obm-lista">${g.unidades.map(u =>
+      `<li>${u.nivel ? `<span class="popup-badge obm">${esc(u.nivel)}</span> ` : ''}${esc(u.nome)}</li>`).join('')}</ul>
+    ${u0.batalhao ? `<b>Batalhão:</b> ${esc(u0.batalhao)}<br>` : ''}
+    ${u0.endereco ? `${esc(u0.endereco)}<br>` : ''}
+    ${tel ? `<b>Telefone:</b> ${esc(tel)}<br>` : ''}
+    ${dist ? `<b>Distância:</b> ${dist}<br>` : ''}
+    ${g.unidades.map(u => u.obs).filter(Boolean).map(o => `<b>Obs.:</b> ${esc(o)}<br>`).join('')}
+    <div class="popup-actions">
+      <a class="popup-btn obm" href="${esc(routeLink(g.lat, g.lng))}" target="_blank" rel="noopener">🧭 Rota</a>
+      ${telHref ? `<a class="popup-btn call" href="${esc(telHref)}">📞 Ligar</a>` : ''}
+    </div>
   `;
 }
 
@@ -1141,8 +1259,8 @@ function setUserLocation(lat, lng, label, enquadrar = true){
   renderList();
 }
 
-/* "Hidrante mais próximo: 350 m · Saúde: 2.10 km · 📡 Canal 5: 8.30 km"
-   (hidrantes e saúde só das camadas ligadas; a repetidora sempre). */
+/* "Hidrante mais próximo: 350 m · Saúde: 2.10 km · 📡 Canal 5: 8.30 km · 🏢 OBM: 3.20 km"
+   (só das camadas ligadas). */
 function updateNearestStatus(){
   if(!userLatLng) return;
   const { lat, lng } = userLatLng;
@@ -1151,11 +1269,13 @@ function updateNearestStatus(){
   const dh = nearest(filteredHydrants()), ds = nearest(filteredSaude());
   if(isFinite(dh)) partes.push(`Hidrante mais próximo: <b>${fmtDist(dh)}</b>`);
   if(isFinite(ds)) partes.push(`🏥 Saúde: <b>${fmtDist(ds)}</b>`);
-  const rep = REPETIDORAS.reduce((m, r) => {
+  const rep = showLayer.r ? REPETIDORAS.reduce((m, r) => {
     const d = haversine(lat, lng, r.lat, r.lng);
     return !m || d < m.d ? { r, d } : m;
-  }, null);
+  }, null) : null;
   if(rep) partes.push(`📡 Canal <b>${esc(rep.r.canal)}</b>: ${fmtDist(rep.d)}`);
+  const dobm = showLayer.o ? nearest(OBMS) : Infinity;
+  if(isFinite(dobm)) partes.push(`🏢 OBM: <b>${fmtDist(dobm)}</b>`);
   statusBox.innerHTML = partes.length ? partes.join(' · ') : 'Localização definida';
 }
 
@@ -1293,6 +1413,9 @@ async function fetchSheet(){
   // Aba Repetidora também é opcional. Uma antena cadastrada em mais de uma planilha aparece uma vez só.
   const repetidoraP = Promise.allSettled(batalhoes.map(async (b) =>
     rowsToRepetidoras(await fetchCSV(sheetTabUrl(b.id, REPETIDORA_TAB)), b.nome)));
+  // Aba OBM também é opcional.
+  const obmP = Promise.allSettled(batalhoes.map(async (b) =>
+    rowsToOBMs(await fetchCSV(sheetTabUrl(b.id, OBM_TAB)), b.nome)));
 
   const results = await Promise.allSettled(batalhoes.map(async (b) => {
     const rows = await fetchCSV(sheetTabUrl(b.id, BATALHAO_TAB));
@@ -1316,13 +1439,14 @@ async function fetchSheet(){
     const k = r.lat.toFixed(5) + ',' + r.lng.toFixed(5) + '|' + norm(r.canal);
     return !vistas.has(k) && vistas.add(k);
   });
+  OBMS = (await obmP).flatMap(r => r.status === 'fulfilled' ? r.value : []);
   return all;
 }
 
 /* Última lista baixada fica no aparelho, para o mapa funcionar sem internet. */
 function saveCache(list){
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ salvoEm: Date.now(), itens: list, saude: SAUDE, repetidoras: REPETIDORAS },
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ salvoEm: Date.now(), itens: list, saude: SAUDE, repetidoras: REPETIDORAS, obms: OBMS },
       (k, v) => k === '_marker' ? undefined : v));
   } catch (e) {}
 }
@@ -1353,24 +1477,30 @@ async function loadData(){
     HIDRANTES = cached.itens;
     SAUDE = cached.saude || [];
     REPETIDORAS = cached.repetidoras || [];
+    OBMS = cached.obms || [];
     banner.textContent = 'Sem conexão — exibindo os dados salvos em ' +
       new Date(cached.salvoEm).toLocaleString('pt-BR') + '.';
     banner.classList.add('show');
   }
 
-  // Botões de camada só fazem sentido quando há unidades de saúde cadastradas.
-  if(SAUDE.length){
-    layerBtns.forEach(b => b.style.display = '');
-  } else {
-    layerBtns.forEach(b => b.style.display = 'none');
-    showLayer.h = true; // sem os botões, os hidrantes não podem ficar escondidos
-  }
+  // Um botão para cada camada que tem dados; com uma camada só, nenhum botão
+  // (e ela fica ligada, para não poder ser escondida sem jeito de voltar).
+  const temDados = { h: HIDRANTES.length, s: SAUDE.length, r: REPETIDORAS.length, o: OBMS.length };
+  const comDados = Object.keys(temDados).filter(k => temDados[k]);
+  layerBtns.forEach(b => b.style.display = comDados.length > 1 && temDados[b.dataset.layer] ? '' : 'none');
+  if(comDados.length <= 1) comDados.forEach(k => {
+    showLayer[k] = true;
+    const b = document.querySelector(`header .layer-btn[data-layer="${k}"]`);
+    b.classList.add('on'); b.setAttribute('aria-pressed', true);
+  });
   populateFilters();
   refreshView();
   renderRepetidoras();
+  renderOBMs();
   if(!userLatLng) statusBox.textContent = `${HIDRANTES.length} hidrantes` +
     (SAUDE.length ? ` · ${SAUDE.length} unidades de saúde` : '') +
-    (REPETIDORAS.length ? ` · ${REPETIDORAS.length} repetidoras` : '') + ' carregados';
+    (REPETIDORAS.length ? ` · ${REPETIDORAS.length} repetidoras` : '') +
+    (OBMS.length ? ` · ${agruparOBMs(OBMS).length} OBMs` : '') + ' carregados';
   else updateNearestStatus();
   if(firstLoad){
     firstLoad = false;
@@ -1744,7 +1874,7 @@ if(ALERTAS_URL){
 /* ---------- PWA: instalação e service worker ---------- */
 /* Versão do app: mudar SÓ aqui a cada publicação. Ela aparece no cabeçalho e
    vai junto no endereço do service worker, o que renova o cache dos celulares. */
-const APP_VERSION = '3.4.0';
+const APP_VERSION = '3.5.0';
 document.getElementById('appVersion').textContent = 'v' + APP_VERSION;
 let reloadPending = false;
 if ('serviceWorker' in navigator && window.isSecureContext !== false) {
