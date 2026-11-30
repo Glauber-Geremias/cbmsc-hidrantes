@@ -304,15 +304,22 @@
     header p{font-size:10px;}
     header{padding:8px 12px;gap:6px 10px;}
     header .actions{width:100%;margin-left:0;align-items:stretch;gap:4px;}
-    /* Botões sempre na mesma linha, dividindo a largura; em tela estreita (ou
-       fonte do sistema ampliada) o texto quebra dentro do botão. */
-    header .btns{gap:6px;}
+    /* Botões sempre na mesma linha. Cada um ocupa a largura proporcional ao
+       próprio texto (o "Repetidoras" ganha mais espaço e não quebra). Se mesmo
+       assim faltar espaço (tela muito estreita ou fonte ampliada), o texto quebra,
+       mas todos os botões ficam com a mesma altura (stretch). */
+    header .btns{gap:5px;align-items:stretch;}
     header .btns button{
-      flex:1 1 0;min-width:0;justify-content:center;text-align:center;
-      white-space:normal;line-height:1.2;padding:7px 6px;font-size:12px;
+      flex:1 1 auto;min-width:0;justify-content:center;text-align:center;
+      white-space:normal;line-height:1.2;padding:7px 5px;font-size:12px;
     }
     header .btns #installBtn{flex-basis:100%;} /* só aparece antes de instalar: linha própria */
     header .status{text-align:center;font-size:11px;}
+  }
+  /* Celular estreito: os 4 botões de camada não cabem numa linha. Em vez de só o
+     mais comprido quebrar, todos mostram o ícone em cima e o nome embaixo. */
+  @media (max-width:400px){
+    header .btns button.layer-btn{flex-direction:column;gap:2px;padding:5px 4px;}
   }
 </style>
 </head>
@@ -328,10 +335,10 @@
     </div>
     <div class="actions">
       <div class="btns">
-        <button type="button" class="layer-btn on" data-layer="o" aria-pressed="true" style="display:none;">🏢 OBMs</button>
-        <button type="button" class="layer-btn on" data-layer="r" aria-pressed="true" style="display:none;">📡 Repetidoras</button>
-        <button type="button" class="layer-btn on" data-layer="h" aria-pressed="true" style="display:none;">🚒 Hidrantes</button>
-        <button type="button" class="layer-btn on" data-layer="s" aria-pressed="true" style="display:none;">🏥 Saúde</button>
+        <button type="button" class="layer-btn on" data-layer="h" aria-pressed="true" style="display:none;"><span aria-hidden="true">🚒</span><span>Hidrantes</span></button>
+        <button type="button" class="layer-btn on" data-layer="s" aria-pressed="true" style="display:none;"><span aria-hidden="true">🏥</span><span>Saúde</span></button>
+        <button type="button" class="layer-btn" data-layer="o" aria-pressed="false" style="display:none;"><span aria-hidden="true">🏢</span><span>OBMs</span></button>
+        <button type="button" class="layer-btn" data-layer="r" aria-pressed="false" style="display:none;"><span aria-hidden="true">📡</span><span>Repetidoras</span></button>
         <button id="addBtn" style="display:none;">➕ Novo hidrante</button>
         <button id="gestorBtn" style="display:none;">🔐 Gestor</button>
         <button id="installBtn" style="display:none;">⬇️ Instalar app</button>
@@ -913,8 +920,10 @@ const repetidoraLayer = L.layerGroup().addTo(map);
 const obmLayer = L.layerGroup().addTo(map);
 
 /* Camadas visíveis, ligadas/desligadas pelos botões do cabeçalho.
-   h = hidrantes, s = saúde, r = repetidoras, o = OBMs. Todas começam ligadas. */
-const showLayer = { h: true, s: true, r: true, o: true };
+   h = hidrantes, s = saúde, r = repetidoras, o = OBMs.
+   Hidrantes e saúde começam ligados; OBMs e repetidoras começam desligados
+   (a cada abertura do app; a escolha não é lembrada). */
+const showLayer = { h: true, s: true, r: false, o: false };
 const layerBtns = document.querySelectorAll('header .layer-btn');
 layerBtns.forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.layer;
@@ -1874,7 +1883,7 @@ if(ALERTAS_URL){
 /* ---------- PWA: instalação e service worker ---------- */
 /* Versão do app: mudar SÓ aqui a cada publicação. Ela aparece no cabeçalho e
    vai junto no endereço do service worker, o que renova o cache dos celulares. */
-const APP_VERSION = '3.5.0';
+const APP_VERSION = '3.5.2';
 document.getElementById('appVersion').textContent = 'v' + APP_VERSION;
 let reloadPending = false;
 if ('serviceWorker' in navigator && window.isSecureContext !== false) {
