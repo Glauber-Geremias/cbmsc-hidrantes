@@ -265,6 +265,10 @@
   .compass-btn svg{transition:transform .15s linear;pointer-events:none;}
   .compass-btn.ativo a{background:#1a73e8;}
   .compass-btn.ativo a .sul{fill:#fff;}
+  /* Botão "seguir minha posição": azul = o mapa acompanha o deslocamento. */
+  .follow-btn a{display:flex;align-items:center;justify-content:center;cursor:pointer;color:#555;}
+  .follow-btn svg{pointer-events:none;}
+  .follow-btn.ativo a{background:#1a73e8;color:#fff;}
   .leaflet-popup-content{font-size:12.5px;line-height:1.45;max-width:230px;}
   .leaflet-popup-content b{font-size:13.5px;}
   .popup-badge{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:8px;margin:4px 0;color:#fff;}
@@ -1031,6 +1035,7 @@ layerBtns.forEach(b => b.addEventListener('click', () => {
 /* Centraliza no ponto e abre o popup, mesmo que ele esteja dentro de um grupo. */
 function focusHydrant(h){
   if(!h._marker) return;
+  setSeguir(false); // senão a próxima leitura do GPS tiraria o ponto da tela
   const layer = h.kind === 'saude' ? saudeLayer : markersLayer;
   if(layer.zoomToShowLayer){
     map.setView([h.lat, h.lng], Math.max(map.getZoom(), 17), { animate: false });
@@ -1351,10 +1356,14 @@ function setUserLocation(lat, lng, label, enquadrar = true){
     // Enquadra os hidrantes mais próximos; sem hidrantes visíveis, a unidade de saúde mais próxima.
     const perto = filteredHydrants().length ? byDist(filteredHydrants()).slice(0,5) : byDist(filteredSaude()).slice(0,1);
     if(perto.length){
+      // Cada ponto entra também "espelhado" em relação ao usuário, para o usuário ficar no centro.
       const bounds = L.latLngBounds([[lat, lng]]);
-      perto.forEach(h => bounds.extend([h.lat, h.lng]));
+      perto.forEach(h => bounds.extend([h.lat, h.lng]).extend([2*lat - h.lat, 2*lng - h.lng]));
       map.fitBounds(bounds, { padding: [60,60], maxZoom: 16 });
+    } else {
+      map.setView([lat, lng], Math.max(map.getZoom(), 15));
     }
+    setSeguir(true);
   }
   updateNearestStatus();
   renderList();
@@ -1383,6 +1392,7 @@ function updateNearestStatus(){
 /* Marcação de um ponto no mapa (usada no cadastro de hidrante pelo gestor). */
 function startPick(mode){
   pickMode = mode;
+  setSeguir(false); // o mapa não pode andar enquanto o gestor marca o ponto
   map.closePopup(); // um popup aberto "engoliria" o toque de marcação
   document.getElementById('map').style.cursor = 'crosshair';
   banner.textContent = 'Toque/clique no mapa no local exato do hidrante.';
@@ -1420,7 +1430,10 @@ function locateUser(){
       const { latitude: lat, longitude: lng } = pos.coords;
       banner.classList.remove('show');
       if(!userLatLng) return setUserLocation(lat, lng, 'Você está aqui', true);
-      // Ignora oscilações pequenas do GPS para não redesenhar a lista à toa.
+      // O ponto (e o mapa, no modo seguir) acompanha toda leitura do GPS.
+      userMarker.setLatLng([lat, lng]);
+      if(seguindo) map.panTo([lat, lng], { animate: true, duration: 0.6 });
+      // Lista e distâncias: ignora oscilações pequenas do GPS para não redesenhar à toa.
       if(haversine(userLatLng.lat, userLatLng.lng, lat, lng) >= 20) setUserLocation(lat, lng, 'Você está aqui', false);
     },
     (err) => {
@@ -1434,9 +1447,54 @@ function locateUser(){
         semGps('Procurando sinal do GPS…', 'Não foi possível obter sua localização ainda. Verifique se o GPS do celular está ligado.');
       }
     },
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 3000 }
   );
 }
+
+/* ---------- Seguir minha posição ----------
+   Ligado ao obter a localização: o mapa acompanha o deslocamento, com o usuário no centro
+   (no modo bússola o mapa gira em torno dele). Pausa quando o usuário arrasta o mapa ou abre
+   um ponto, para não tirar da tela o que ele está olhando; o botão volta a seguir. */
+let seguindo = false;
+const FollowControl = L.Control.extend({
+  options: { position: 'topleft' },
+  onAdd(){
+    const box = L.DomUtil.create('div', 'leaflet-bar follow-btn');
+    const a = this._link = L.DomUtil.create('a', '', box);
+    a.href = '#';
+    a.setAttribute('role', 'button');
+    a.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>
+      <line x1="12" y1="1.5" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22.5"/>
+      <line x1="1.5" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22.5" y2="12"/></svg>`;
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.on(a, 'click', (e) => {
+      L.DomEvent.preventDefault(e);
+      if(!userLatLng) return avisoBussola('Sua localização ainda não foi obtida. Verifique se o GPS está ligado e se o app tem permissão de localização.');
+      setSeguir(!seguindo);
+    });
+    this.update();
+    return box;
+  },
+  update(){
+    this._link.parentNode.classList.toggle('ativo', seguindo);
+    this._link.title = seguindo ? 'Seguindo sua posição. Toque para parar'
+      : 'Centralizar em mim e seguir minha posição';
+    this._link.setAttribute('aria-label', this._link.title);
+  }
+});
+const followCtl = new FollowControl().addTo(map);
+
+function setSeguir(on){
+  seguindo = !!on;
+  followCtl.update();
+  if(seguindo && userMarker) map.panTo(userMarker.getLatLng(), { animate: true });
+}
+// Arrastar o mapa (com o dedo ou o mouse) ou abrir um ponto pausa o seguir.
+map.on('dragstart', () => { if(seguindo) setSeguir(false); });
+map.on('popupopen', (e) => {
+  if(seguindo && e.popup._source !== userMarker) setSeguir(false);
+});
 
 /* ---------- Carregamento dos dados ---------- */
 async function fetchHydrants(){
@@ -1975,7 +2033,7 @@ if(ALERTAS_URL){
 /* ---------- PWA: instalação e service worker ---------- */
 /* Versão do app: mudar SÓ aqui a cada publicação. Ela aparece no cabeçalho e
    vai junto no endereço do service worker, o que renova o cache dos celulares. */
-const APP_VERSION = '3.6.0';
+const APP_VERSION = '3.7.0';
 document.getElementById('appVersion').textContent = 'v' + APP_VERSION;
 let reloadPending = false;
 if ('serviceWorker' in navigator && window.isSecureContext !== false) {
