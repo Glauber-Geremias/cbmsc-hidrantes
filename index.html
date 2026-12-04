@@ -1615,7 +1615,32 @@ function readCache(){
 
 let firstLoad = true;
 let loadWarning = '';
+let dadosMostrados = ''; // "assinatura" dos dados na tela, para não redesenhar à toa
+
+function usarCache(cached){
+  HIDRANTES = cached.itens;
+  SAUDE = cached.saude || [];
+  REPETIDORAS = cached.repetidoras || [];
+  OBMS = cached.obms || [];
+}
+function avisoSemConexao(cached){
+  banner.textContent = 'Sem conexão — exibindo os dados salvos em ' +
+    new Date(cached.salvoEm).toLocaleString('pt-BR') + '.';
+  banner.classList.add('show');
+}
+
+/* Abertura rápida: se o aparelho já tem dados salvos, eles aparecem na hora e as
+   planilhas são baixadas em seguida; a tela só é redesenhada se algo mudou. */
 async function loadData(){
+  if(firstLoad){
+    // Espera o resto do script (alertas, gestor…) terminar de carregar antes de desenhar.
+    await new Promise(r => setTimeout(r));
+    const cached = readCache();
+    if(cached && cached.itens && cached.itens.length){
+      usarCache(cached);
+      try { mostrarDados(); } catch (e) { dadosMostrados = ''; console.error(e); }
+    }
+  }
   try {
     loadWarning = '';
     HIDRANTES = await fetchHydrants();
@@ -1633,14 +1658,17 @@ async function loadData(){
       listEl.innerHTML = '<div class="empty-msg">Não foi possível carregar os hidrantes.</div>';
       return;
     }
-    HIDRANTES = cached.itens;
-    SAUDE = cached.saude || [];
-    REPETIDORAS = cached.repetidoras || [];
-    OBMS = cached.obms || [];
-    banner.textContent = 'Sem conexão — exibindo os dados salvos em ' +
-      new Date(cached.salvoEm).toLocaleString('pt-BR') + '.';
-    banner.classList.add('show');
+    usarCache(cached);
+    avisoSemConexao(cached);
   }
+  mostrarDados();
+}
+
+function mostrarDados(){
+  const assinatura = JSON.stringify([HIDRANTES, SAUDE, REPETIDORAS, OBMS],
+    (k, v) => k === '_marker' ? undefined : v);
+  if(assinatura === dadosMostrados) return;
+  dadosMostrados = assinatura;
 
   // Um botão para cada camada que tem dados; com uma camada só, nenhum botão
   // (e ela fica ligada, para não poder ser escondida sem jeito de voltar).
@@ -2033,7 +2061,7 @@ if(ALERTAS_URL){
 /* ---------- PWA: instalação e service worker ---------- */
 /* Versão do app: mudar SÓ aqui a cada publicação. Ela aparece no cabeçalho e
    vai junto no endereço do service worker, o que renova o cache dos celulares. */
-const APP_VERSION = '3.7.0';
+const APP_VERSION = '3.8.0';
 document.getElementById('appVersion').textContent = 'v' + APP_VERSION;
 let reloadPending = false;
 if ('serviceWorker' in navigator && window.isSecureContext !== false) {
